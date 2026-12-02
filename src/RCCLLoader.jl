@@ -1,7 +1,7 @@
 module RCCLLoader
 
 using Libdl
-export librccl
+export librccl, librccl_symbol
 
 # Ok, let's find out where ROCm is 
 const DEFAULT_ROCM_PATH = Ref{String}("/opt/rocm")
@@ -59,6 +59,30 @@ function is_available()
     catch err
         @debug "RCCL library not found" exception = (err, catch_backtrace())
         return false
+    end
+end
+
+const librccl_handle = Ref{Ptr{Cvoid}}(C_NULL)
+const librccl_symbols = Dict{Symbol, Ptr{Cvoid}}()
+const librccl_symbols_lock = ReentrantLock()
+
+"""
+    librccl_symbol(name::Symbol) -> Ptr{Cvoid}
+
+Return the address of the function `name` in librccl, looked up on first use and cached.
+
+The bindings call through these addresses because the library path is only known at runtime,
+and Julia 1.13 rejects a ccall whose library is chosen at runtime (`@ccall librccl[].name(...)`).
+"""
+function librccl_symbol(name::Symbol)
+    lock(librccl_symbols_lock) do
+        get!(librccl_symbols, name) do
+            if librccl_handle[] == C_NULL
+                isempty(librccl[]) && error("Cannot find librccl.so; set ROCM_PATH or RCCL_LIBRARY_PATH")
+                librccl_handle[] = Libdl.dlopen(librccl[])
+            end
+            Libdl.dlsym(librccl_handle[], name)
+        end
     end
 end
 

@@ -47,6 +47,11 @@ function rewriter!(ctx, options)
             #=    end=#
             #=end=#
 
+            # Call through `librccl_symbol` rather than `librccl[]`:
+            # Julia 1.13 rejects a ccall whose library is chosen at runtime.
+            function_name = call_expr.args[1].args[1].args[2].value
+            call_expr.args[1].args[1] = Expr(:$, :(librccl_symbol($(QuoteNode(function_name)))))
+
             rettyp = call_expr.args[2]
             if rettyp isa Symbol && String(rettyp) == "ncclResult_t"
                 call_expr = Expr(:macrocall, Symbol("@check"), nothing, expr)
